@@ -1,0 +1,17 @@
+[package]
+name = "server"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.86"
+
+# No dependencies: the server uses only the standard library, so the
+# only thing that differs between the builds is the profile.
+
+# `cargo build` uses the built-in `dev` profile and `cargo build --release`
+# the built-in `release` profile; both are left at their defaults.
+
+# Release, plus full debug info. Debug info doesn't change the generated
+# code, only what's stored alongside it.
+[profile.release-debuginfo]
+inherits = "release"
+debug = true

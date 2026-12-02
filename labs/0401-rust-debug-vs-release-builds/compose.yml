@@ -1,0 +1,35 @@
+# System under test for 0401: the same server built with two cargo
+# profiles. Joins `labnet`, which the analysis container also uses.
+#
+# Each server gets its own core, and wrk runs on other cores (pinned with
+# taskset in the analysis container), so nothing competes for CPU and
+# there's no CPU quota to throttle anything. The defaults need a host (or
+# VM) with at least 4 cores.
+services:
+  debug:
+    build:
+      context: .
+      args:
+        PROFILE: dev
+    image: lab-rust-build-server:dev
+    container_name: lab-rust-build-debug
+    cpuset: "${DEBUG_CPUS:-0}"
+    environment:
+      - ORDERS=${ORDERS:-50000}
+    networks: [labnet]
+
+  release:
+    build:
+      context: .
+      args:
+        PROFILE: ${RELEASE_PROFILE:-release}
+    image: lab-rust-build-server:${RELEASE_PROFILE:-release}
+    container_name: lab-rust-build-release
+    cpuset: "${RELEASE_CPUS:-1}"
+    environment:
+      - ORDERS=${ORDERS:-50000}
+    networks: [labnet]
+
+networks:
+  labnet:
+    external: true

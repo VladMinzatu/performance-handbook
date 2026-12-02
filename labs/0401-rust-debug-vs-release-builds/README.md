@@ -158,8 +158,10 @@ docker compose -f compose.yml up -d --build
   At startup it generates `ORDERS` (default 50,000) orders from a fixed
   seed, so both builds hold identical data. `GET /report` runs the
   aggregation described above and returns the top 10 regions as text;
-  `GET /health` returns `ok` at once. Logs every 5s: requests served and
-  mean time per `/report` call. Pinned to one core with `cpuset`
+  `GET /health` returns `ok` at once. Logs its profile at startup, then
+  every 5s: requests served, `/report` calls and the mean CPU time per
+  `/report` call, from the handling thread's CPU clock, so it doesn't
+  count time spent waiting for the core. Pinned to one core with `cpuset`
   (`DEBUG_CPUS`, default `0`), so no CPU quota throttling gets mixed
   into the results.
 - `lab-rust-build-release` - the same source built with `cargo build
@@ -173,7 +175,7 @@ docker compose -f compose.yml up -d --build
 needs at least 4 cores. Both servers are on `labnet`. Observation
 commands used in the experiments:
 ```sh
-# each build's view: requests served and mean time per /report call
+# each build's view: requests served and mean CPU time per /report call
 docker logs --tail 5 lab-rust-build-debug
 docker logs --tail 5 lab-rust-build-release
 
