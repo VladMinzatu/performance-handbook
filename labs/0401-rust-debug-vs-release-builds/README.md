@@ -218,8 +218,6 @@ See [Experiments directory](./experiments):
    Prediction 1.
 2. [What the profile shows](./experiments/02_profile.md) -
    Prediction 2.
-3. [Release with debug info](./experiments/03_release_debuginfo.md) -
-   Prediction 3.
 
 ## Tear down
 
