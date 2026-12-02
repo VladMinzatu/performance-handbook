@@ -147,6 +147,51 @@ samples=9935 functions=76 top15=79.2%
    234   2.4%  _init
 ```
 
+About 9,900 samples, as expected for one busy core sampled 999 times a
+second for 10s. They're spread over 76 functions, and the 15 hottest
+cover 79% of them. No single function takes more than 12%.
+
+Almost none of the time is in the server's own code. `server::` is
+2.5%, all of it in `server::report::{{closure}}`, one of the closures
+passed to the iterator chain. 91% is in functions from `core`, `std`,
+`alloc` and `hashbrown`. The functions at the top fall into three
+groups:
+
+- **SipHash, in pieces.** `HashMap`'s default hasher is SipHash-1-3.
+  Hashing one region name runs through `build_hasher`, `Hasher::write`,
+  `u8to64_le`, `c_rounds`, `d_rounds` and `reset`, each a separate
+  function here. Together they take 35% of the samples. `d_rounds` and
+  `c_rounds` are a few lines of additions, rotations and XORs, and
+  `u8to64_le` reads up to 8 bytes into an integer. At `opt-level=0`
+  each is a real call that stores its arguments on the stack and reads
+  them back.
+- **The hash table itself.** `RawTable::find` (10.4%) and
+  `Entry::or_insert` (4.5%) look up and update each region's totals.
+- **Checks that only exist in debug builds.**
+  `copy_nonoverlapping::precondition_check` (11.2%) and
+  `ub_checks::maybe_is_nonoverlapping::runtime` (4.3%) take 15.5%
+  between them. The standard library checks the preconditions of some
+  of its `unsafe` operations, such as that the two ranges passed to
+  `copy_nonoverlapping` don't overlap, but only when `debug_assertions`
+  is on. Here they run on every small copy SipHash makes while reading
+  the key's bytes.
+
+Further down, there's code that does almost nothing: `Ord::min`, which
+returns the smaller of two numbers, takes 3.3%, and the `filter` closure
+2.8%. Functions this small showing up in a profile at all is the
+pattern Prediction 2 expected. Which ones they are differs from the
+prediction, though. The prediction named `Iterator::next`, `Option`
+methods and arithmetic trait impls; in practice it's hashing that
+dominates, and the iterator chain barely registers. The predicted
+`Hasher::write` is there, at 5.5%.
+
+`other` (5.5%) is mostly entries that aren't Rust functions.
+`[libc.so.6]` (3.0%) is code in libc that has no exported name.
+`_init` (2.4%) is most likely the PLT, the stubs through which the
+server calls libc functions such as `memcmp` and `send`. It sits right
+after `_init` in the binary and has no symbol of its own, so its
+samples are credited to `_init`.
+
 ### Release build
 
 ```sh
@@ -179,3 +224,59 @@ samples=9896 functions=28 top15=99.8%
      4   0.0%  core::fmt::write
      3   0.0%  core::fmt::Formatter::pad_integral
 ```
+
+The same work, sampled the same way, lands in 28 functions instead of
+76, and the 15 hottest cover 99.8% of the samples. Five functions take
+95%:
+
+- **`rustc_entry`, `Hasher::write` and `hash_one` (68%)** are the
+  `HashMap` lookup and SipHash. All the SipHash pieces from the debug
+  build, the rounds, `u8to64_le`, `reset` and `build_hasher`, are gone
+  from the list: they've been inlined into these two. So have the UB
+  checks, which aren't compiled in at all without `debug_assertions`.
+- **`server::serve` (15.5%)** is the server's own code. There's no
+  `server::report` in the list: the compiler inlined `report`, the
+  iterator chain and its closures into the connection handler that
+  calls it. That's why the server's share went up, from 2.5% to 15.5%,
+  even though it's doing the same work. In the debug build, the same
+  code was spread over the closures and the `core` functions they call.
+- **`libc.so.6:__memcmpeq` (11.7%)** compares two byte strings for
+  equality. When a hash matches an entry in the table, the map compares
+  the keys to make sure it's the same region name.
+
+`_init` (2.0%) is again most likely the PLT, here for the calls to
+`__memcmpeq` and `send`.
+
+One part of Prediction 2 didn't hold. The release build doesn't keep
+most of its time in its own code: 69% is still in functions named
+`core::` and `hashbrown::`. The hashing and lookup functions are large
+and called from more than one place, so the compiler keeps them as
+separate functions, under the crate names that define them. Where the
+time goes, measured by crate, only differs between the builds by 91%
+against 69%. That's not enough to tell them apart without knowing what
+the code is supposed to be doing.
+
+What does tell them apart:
+
+- **How concentrated the profile is.** 28 functions against 76, with
+  the top 15 covering 99.8% against 79%. Inlining merges small
+  functions into their callers, so an optimized profile is a few large
+  functions. In a debug build, the same time is spread over many small
+  ones.
+- **Trivial functions in the profile.** `Ord::min`, single closures,
+  and helpers such as `u8to64_le` don't appear in an optimized profile:
+  they're always inlined. Seeing them take several percent each means
+  nothing is being inlined.
+- **`precondition_check` and `ub_checks` functions.** These only run
+  with `debug_assertions` on, which is the default in `dev` and off in
+  `release`. Here they took 15.5% of the debug build's CPU. They're the
+  clearest single sign of a debug build, and they don't depend on
+  knowing what the code does.
+
+The release profile also shows where this code's time really goes once
+it's optimized: about 80% is the `HashMap` hashing String keys with
+SipHash and comparing them. SipHash is the default because it resists
+hash-flooding attacks from untrusted keys, and it's slow for short
+keys. A faster hasher such as `FxHash` or `ahash` would be the next
+optimization for this code, but that's a separate decision from the
+build profile.
