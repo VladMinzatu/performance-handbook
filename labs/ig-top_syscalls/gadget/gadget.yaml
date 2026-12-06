@@ -1,2 +1,25 @@
 name: top syscalls
-description: Periodically report syscall counts per container and process
+description: Periodically report syscall counts per process and syscall
+homepageURL: https://inspektor-gadget.io/
+documentationURL: https://github.com/VladMinzatu/performance-handbook/tree/main/labs/ig-top_syscalls
+sourceURL: https://github.com/VladMinzatu/performance-handbook/tree/main/labs/ig-top_syscalls/gadget
+datasources:
+  syscalls:
+    annotations:
+      cli.clear-screen-before: "true"
+    fields:
+      __pid:
+        annotations:
+          description: Process ID used to group the counts (hidden; see proc.pid)
+      proc:
+        annotations:
+          description: Process that made the syscalls
+      syscall_raw:
+        annotations:
+          description: Syscall number (architecture specific)
+          columns.hidden: "true"
+      count:
+        annotations:
+          description: Number of calls to this syscall by this process during the interval
+          columns.width: 10
+          columns.alignment: right
