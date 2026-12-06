@@ -107,7 +107,7 @@ docker rm -f tsc-demo
 To manually remove the gadget without rebuilding the image or recreating the
 analysis container:
 ```sh
-docker exec lab-analysis ig image remove top_syscalls:dev   # optional; step 1 overwrites the tag
+docker exec lab-analysis ig image remove top_syscalls:dev   # optional; the Build step overwrites the tag
 ```
 
 ## Examples
