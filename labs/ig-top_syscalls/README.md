@@ -112,4 +112,6 @@ docker exec lab-analysis ig image remove top_syscalls:dev   # optional; the Buil
 
 ## Examples
 
-None yet.
+1. [Unbuffered file writes](./examples/01-unbuffered-file-writes/README.md) -
+   a Rust program appending log lines to a `File`, with and without a
+   `BufWriter`.

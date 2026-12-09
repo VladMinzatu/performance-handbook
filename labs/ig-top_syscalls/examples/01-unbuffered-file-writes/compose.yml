@@ -1,0 +1,10 @@
+# System under test for ig-top_syscalls/examples/01: a process appending
+# log lines to a file, with or without a BufWriter (MODE).
+services:
+  applog:
+    build: .
+    container_name: sys01-applog
+    init: true # PID 1 that forwards SIGTERM, so `docker compose down` is quick
+    environment:
+      - MODE=${MODE:-unbuffered}
+      - LINES_PER_SEC=${LINES_PER_SEC:-10000}

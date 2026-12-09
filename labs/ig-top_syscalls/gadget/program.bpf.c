@@ -19,7 +19,8 @@
 #define MAX_ENTRIES 10240
 
 struct syscall_key {
-	// Fields prefixed with __ are used for grouping but hidden from output.
+	// Members prefixed with __ only group the counts: ig skips them when it
+	// builds the datasource fields, so they never reach the output.
 	__u32 __pid;
 	// gadget_syscall: ig's formatter adds a "syscall" field with the name
 	// (SYS_FUTEX, ...), resolved for the host's architecture.

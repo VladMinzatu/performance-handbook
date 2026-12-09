@@ -10,7 +10,9 @@ datasources:
     fields:
       __pid:
         annotations:
-          description: Process ID used to group the counts (hidden; see proc.pid)
+          description: Process ID used to group the counts. Never a field (ig
+            skips __-prefixed members); listed only because --update-metadata
+            adds it. See proc.pid
       proc:
         annotations:
           description: Process that made the syscalls
