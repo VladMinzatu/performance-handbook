@@ -45,15 +45,17 @@ Writes per line = `SYS_WRITE` count / (2 × `lines_written` from the logs).
 
 ## Bad setting: `MODE=unbuffered`
 
-TODO: run and capture.
+```sh
+applog	SYS_WRITE	          100002
+applog	SYS_CLOCK_NANOSLEEP	  200
+```
 
 ## Good setting: `MODE=buffered`
 
-TODO: run and capture.
-
-## Detecting it with `top_syscalls`
-
-TODO.
+```sh
+applog	SYS_CLOCK_NANOSLEEP	  200
+applog	SYS_WRITE	          193
+```
 
 ## Clean up
 
