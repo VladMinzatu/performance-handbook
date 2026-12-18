@@ -8,12 +8,4 @@ I will mainly be using Linux performance and debugging tools, eBPF tools like bp
 
 The [toolset](./toolset/) section of the repo covers the most relevant tools used for performance observability, analysis and debugging, ranging from the lowest level signals to business SLIs. It does not aim to substitute exhaustive documentation for each tool, but rather to paint the landscape and focus on where each tool fits in. So more emphasis is on the usability of the tool, like is it low-overhead enough for continuous production usage or should it only be used for offline analysis.
 
-Then in the [applications](./applications/) subdirectory there are individual projects, each with its own README as the starting point for describing the project and test outcomes. For example:
-
-- [doc-pipeline](./applications/doc-pipeline/)
-- [wc-go](./applications/wc-go)
-- [log-aggregator](./applications/log-aggregator)
-- [reverse-proxy](./applications/reverse-proxy)
-- [fs-monitor](./applications/fs-monitor)
-- [sig-counter](./applications/sig-counter)
-- [db-query](./applications/db-query)
+Then in the [labs](./labs/) subdirectory there are individual experiments, each with its own README describing the setup and the behaviour under test.
