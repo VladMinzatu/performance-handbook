@@ -57,7 +57,7 @@ actually still get theirs.
 
 **Prediction 4 - fixing only half of expiry is worse than not fixing it.**
 If expired holds are given to new buyers but `confirm` stays as it is,
-____ seats will be sold twice, and the latency SLI will read ____%.
+200 seats will be sold twice, and the latency SLI will read 100%.
 
 ## Setup
 
