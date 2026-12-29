@@ -51,7 +51,9 @@ asleep. (about 19 of the 20 backends are waiting for a lock at any moment).
 
 **Prediction 3 - unread deadlines lose sales.** With 2,000 seats, 20% of
 buyers walking away and 10% paying too late, a service with a fixed lock
-queue but unread deadlines will end up selling about ____ seats.
+queue but unread deadlines will end up selling about about 1,600 seats; 
+the 20% held by buyers who walk away are never released, while late payers
+actually still get theirs.
 
 **Prediction 4 - fixing only half of expiry is worse than not fixing it.**
 If expired holds are given to new buyers but `confirm` stays as it is,
