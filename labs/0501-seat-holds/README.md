@@ -39,8 +39,11 @@ Write your numbers down before you run anything.
 
 **Prediction 1 - the lock queue caps throughput.** 200 buyers/s arrive,
 the pool has 20 connections, and the transaction includes a 10ms pricing
-call. The baseline will complete about ____ holds/s. The `availability`
-endpoint, a cheap read on the same pool, will have a p99 of about ____.
+call. The baseline will complete about 85 holds/s (tops 100/s, if the lock 
+were held for exactly 10ms, but it's held until the transaction commits, so
+add some round trips and an fsync). The `availability`
+endpoint, a cheap read on the same pool, will have a p99 of about 2s. (
+because the pool queue grows until the acquire timeout caps it.")
 
 **Prediction 2 - it doesn't look like overload from the kernel.** During
 that run, the Postgres backends will spend most of their time
