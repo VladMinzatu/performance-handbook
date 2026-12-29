@@ -47,7 +47,7 @@ because the pool queue grows until the acquire timeout caps it.")
 
 **Prediction 2 - it doesn't look like overload from the kernel.** During
 that run, the Postgres backends will spend most of their time
-(on CPU / in disk I/O / asleep): ____.
+asleep. (about 19 of the 20 backends are waiting for a lock at any moment).
 
 **Prediction 3 - unread deadlines lose sales.** With 2,000 seats, 20% of
 buyers walking away and 10% paying too late, a service with a fixed lock
