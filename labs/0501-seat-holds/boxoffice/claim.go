@@ -62,7 +62,7 @@ func pickSeats(ctx context.Context, tx pgx.Tx, eventID, n int) ([]int32, error) 
 		  FROM seats
 		 WHERE event_id = $1
 		   AND state <> 'sold'
-		   AND state = 'free'
+		   AND (state = 'free' OR held_until < now())
 		 ORDER BY seat_no
 		 LIMIT $2
 		   FOR UPDATE SKIP LOCKED`, eventID, n)
@@ -98,12 +98,16 @@ func confirm(ctx context.Context, db *pgxpool.Conn, eventID int, holdID string, 
 	}
 	defer tx.Rollback(ctx)
 
-	_, err = tx.Exec(ctx, `
+	res, err := tx.Exec(ctx, `
 		UPDATE seats SET state = 'sold'
-		 WHERE event_id = $1 AND seat_no = ANY($2)`,
-		eventID, seats)
+		 WHERE event_id = $1 AND seat_no = ANY($2)
+		   AND state = 'held' AND hold_id = $3 AND held_until > now()`,
+		eventID, seats, holdID)
 	if err != nil {
 		return err
+	}
+	if res.RowsAffected() != int64(len(seats)) {
+		return errExpired
 	}
 	if err := recordSale(ctx, tx, eventID, holdID, seats); err != nil {
 		return err
@@ -111,6 +115,26 @@ func confirm(ctx context.Context, db *pgxpool.Conn, eventID int, holdID string, 
 	return tx.Commit(ctx)
 }
 
+// Original:
+// func confirm(ctx context.Context, db *pgxpool.Conn, eventID int, holdID string, seats []int32) error {
+// 	tx, err := db.Begin(ctx)
+// 	if err != nil {
+// 		return err
+// 	}
+// 	defer tx.Rollback(ctx)
+
+//		_, err = tx.Exec(ctx, `
+//			UPDATE seats SET state = 'sold'
+//			 WHERE event_id = $1 AND seat_no = ANY($2)`,
+//			eventID, seats)
+//		if err != nil {
+//			return err
+//		}
+//		if err := recordSale(ctx, tx, eventID, holdID, seats); err != nil {
+//			return err
+//		}
+//		return tx.Commit(ctx)
+//	}
 func recordSale(ctx context.Context, tx pgx.Tx, eventID int, holdID string, seats []int32) error {
 	_, err := tx.Exec(ctx, `
 		INSERT INTO sales (event_id, seat_no, hold_id)
