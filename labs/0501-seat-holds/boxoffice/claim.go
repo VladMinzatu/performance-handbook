@@ -65,12 +65,29 @@ func pickSeats(ctx context.Context, tx pgx.Tx, eventID, n int) ([]int32, error) 
 		   AND state = 'free'
 		 ORDER BY seat_no
 		 LIMIT $2
-		   FOR UPDATE`, eventID, n)
+		   FOR UPDATE SKIP LOCKED`, eventID, n)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[int32])
 }
+
+// Original:
+// func pickSeats(ctx context.Context, tx pgx.Tx, eventID, n int) ([]int32, error) {
+// 	rows, err := tx.Query(ctx, `
+// 		SELECT seat_no
+// 		  FROM seats
+// 		 WHERE event_id = $1
+// 		   AND state <> 'sold'
+// 		   AND state = 'free'
+// 		 ORDER BY seat_no
+// 		 LIMIT $2
+// 		   FOR UPDATE`, eventID, n)
+// 	if err != nil {
+// 		return nil, err
+// 	}
+// 	return pgx.CollectRows(rows, pgx.RowTo[int32])
+// }
 
 // confirm turns a hold into a sale once the buyer has paid. Return errExpired
 // if the buyer no longer owns every one of these seats.

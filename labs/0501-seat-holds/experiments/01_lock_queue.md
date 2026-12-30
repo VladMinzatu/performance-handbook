@@ -219,27 +219,61 @@ as it moves from row to row.
 ### Fix `pickSeats`
 
 Change only the query in `pickSeats`, so that a buyer never waits for a
-seat somebody else is claiming. Rebuild and run again:
+seat somebody else is claiming. We do this by adding:
+```
+LIMIT $2
+   FOR UPDATE SKIP LOCKED
+``` 
+
+Rebuild and run again:
 ```sh
 docker compose up -d --build boxoffice
 docker compose run --rm loadgen
 ```
 producing output:
-```
-(paste)
-```
-
-> What changed in holds/s, p99, `availability` p99 and hand-offs/s:
-
-### Stretch: shorten the lock instead
-
-Go back to the original query and take the pricing call out of the
-picture:
 ```sh
-PRICE_MS=0 docker compose up -d --build boxoffice
-RATE=400 docker compose run --rm loadgen
-RATE=1000 docker compose run --rm loadgen
-```
-Has the queue gone, or has its limit moved? What sets the new limit?
+on sale: 20000 seats, 200 buyers/s for 30s, 20% abandon, 10% pay late, hold TTL 5s
 
-> ...
+t=  5s held= 997 sold_out=   0 no_conn=   0 | hold p50=15.6ms  p99=20.5ms  | availability p99=10.3ms
+t= 10s held=1000 sold_out=   0 no_conn=   0 | hold p50=15.8ms  p99=20.2ms  | availability p99=9.7ms
+t= 15s held=1001 sold_out=   0 no_conn=   0 | hold p50=16ms    p99=20.6ms  | availability p99=8.5ms
+t= 20s held=1000 sold_out=   0 no_conn=   0 | hold p50=15.8ms  p99=20ms    | availability p99=9.3ms
+t= 25s held=1000 sold_out=   0 no_conn=   0 | hold p50=16.6ms  p99=21.3ms  | availability p99=7.7ms
+t= 30s held= 999 sold_out=   0 no_conn=   0 | hold p50=15.7ms  p99=21.8ms  | availability p99=8.3ms
+t= 35s held=   3 sold_out=   0 no_conn=   0 | hold p50=16.2ms  p99=17.6ms  | availability p99=5.5ms
+
+SLI     holds answered within 300ms: 100.0% of 6000
+holds   held=6000 sold_out=0 no_conn=0 failed=0 (200 holds/s) p50=16ms p99=20.6ms
+reads   availability p50=4.9ms p99=8.7ms
+pay     paid=4774 rejected_expired=0 failed=0
+audit   sold=11811 of 20000, free=5015, lapsed holds=3174, SOLD TWICE=0
+```
+
+The lock queue is gone, with the same 20 connections and the same 10ms
+pricing call inside the transaction:
+
+| | Before | After |
+|---|---|---|
+| Holds/s | 65 | 200 |
+| Hold p50 / p99 | 2.0s / 3.1s | 16ms / 20.6ms |
+| `availability` p99 | 2.0s | 8.7ms |
+| Answered within 300ms | 0.6% | 100% |
+| 503s (`no_conn`) | 4,037 | 0 |
+| Failed payments | 1,102 | 0 |
+| Seats sold | 1,117 | 11,811 |
+
+- **The transaction didn't get faster.** A typical hold takes 16ms, close to
+  the 17ms per transaction estimated in the baseline. What went away is the
+  waiting: transactions now run side by side on different seats.
+- **200 holds/s is the arrival rate, not the new limit.** Every buyer got
+  seats (about 1,000 per 5s window), so this run doesn't show how much more
+  the service could take.
+- **`availability` recovered without being touched.** At 200 holds/s and
+  about 16ms each, holds keep only 3 or so of the 20 connections busy, so
+  other requests no longer wait for one. Payments recovered for the same
+  reason.
+
+One problem is still visible in the audit: 3,174 seats are lapsed holds,
+which nobody paid for and nobody else can buy. They cost nothing here
+because 5,015 seats were still free, but in a venue that sells out they
+would be lost sales.
