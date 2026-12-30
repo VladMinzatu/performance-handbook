@@ -11,12 +11,22 @@ docker compose run --rm loadgen
 ```
 producing output:
 ```
-(paste the last five t= lines and the summary)
+t=  5s held= 302 sold_out=   0 no_conn= 280 | hold p50=2.003s  p99=2.24s   | availability p99=2.011s
+t= 10s held= 287 sold_out=   0 no_conn= 718 | hold p50=2.004s  p99=2.898s  | availability p99=2.03s
+t= 15s held= 292 sold_out=   0 no_conn= 697 | hold p50=2.004s  p99=3.7s    | availability p99=2.016s
+t= 20s held= 301 sold_out=   0 no_conn= 703 | hold p50=2.004s  p99=2.831s  | availability p99=2.014s
+t= 25s held= 303 sold_out=   0 no_conn= 694 | hold p50=2.004s  p99=3.782s  | availability p99=2.014s
+t= 30s held= 318 sold_out=   0 no_conn= 680 | hold p50=2.004s  p99=2.715s  | availability p99=2.014s
+t= 35s held= 147 sold_out=   0 no_conn= 265 | hold p50=2.004s  p99=3.819s  | availability p99=2.008s
+
+SLI     holds answered within 300ms: 0.6% of 6000
+holds   held=1950 sold_out=0 no_conn=4037 failed=13 (65 holds/s) p50=2.004s p99=3.136s
+reads   availability p50=2.004s p99=2.014s
+pay     paid=457 rejected_expired=0 failed=1102
+audit   sold=1117 of 20000, free=15144, lapsed holds=3739, SOLD TWICE=0
 ```
 
-Holds/s and `availability` p99, against your predictions:
-
-> ...
+This tracks closely with the expectation: availability p99 is 2s and the holds are a bit lower than expected, at only 65/s, but the behaviour checks out.
 
 While it runs, take the four views from "Watching it" in the README.
 
