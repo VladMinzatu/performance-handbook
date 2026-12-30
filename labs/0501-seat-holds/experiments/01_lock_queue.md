@@ -171,6 +171,51 @@ them are waiting on `Lock` behind one `idle in transaction`, a bigger pool
 only makes the queue longer. What helps is holding the lock for less time,
 or not waiting for it at all.
 
+The lock wait histogram can be captured like this:
+```sh
+docker exec -it lab-analysis bash -c '
+  BIN=/proc/$(pgrep -o -x postgres)/root/usr/lib/postgresql/16/bin/postgres
+  bpftrace -l "usdt:$BIN:postgresql:lock__wait*"    # lists 2 probes if the build has them
+  bpftrace -e "
+    usdt:$BIN:postgresql:lock__wait__start { @s[tid] = nsecs; }
+    usdt:$BIN:postgresql:lock__wait__done /@s[tid]/ {
+      @wait_ms = hist((nsecs - @s[tid]) / 1000000); delete(@s[tid]); }"'
+```
+
+producing output:
+```sh
+@wait_ms: 
+[0]                   13 |                                                    |
+[1]                   16 |                                                    |
+[2, 4)                60 |                                                    |
+[4, 8)               261 |@@@@                                                |
+[8, 16)             3387 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@|
+[16, 32)             464 |@@@@@@@                                             |
+[32, 64)             221 |@@@                                                 |
+[64, 128)            179 |@@                                                  |
+[128, 256)           140 |@@                                                  |
+[256, 512)           110 |@                                                   |
+[512, 1K)            157 |@@                                                  |
+[1K, 2K)              62 |                                                    |
+[2K, 4K)              21 |                                                    |
+[4K, 8K)               4 |                                                    |
+[8K, 16K)              4 |                                                    |
+```
+
+Two thirds of the waits (3,387 of 5,099) last 8-16ms: about one transaction,
+pricing call included. That's the signature of a queue moving one
+transaction at a time.
+
+The long tail is where buyers really suffer. Only about 5% of waits exceed
+512ms, but by a rough estimate from the bucket midpoints they make up most
+of the total time spent waiting. A few last over 8s, long enough to run into
+the load generator's 10s client timeout. The queue isn't fair: a buyer who
+arrives later can start from the seats that are free now, while an earlier
+one is still working through rows that are already taken.
+
+These are single waits, not whole requests. One hold can wait several times
+as it moves from row to row.
+
 ### Fix `pickSeats`
 
 Change only the query in `pickSeats`, so that a buyer never waits for a
