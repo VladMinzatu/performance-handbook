@@ -26,33 +26,150 @@ pay     paid=457 rejected_expired=0 failed=1102
 audit   sold=1117 of 20000, free=15144, lapsed holds=3739, SOLD TWICE=0
 ```
 
-This tracks closely with the expectation: availability p99 is 2s and the holds are a bit lower than expected, at only 65/s, but the behaviour checks out.
+This matches Prediction 1:
+
+- **Holds are capped at about 60/s.** That's the steady rate in the 5s
+  windows; the summary's 65/s also counts holds that finished after
+  arrivals stopped. One transaction at a time at 60/s means each takes
+  about 1000 / 60 ≈ 17ms. The pricing call is 10ms of that. The rest is
+  queries, round trips, the commit and waking the next buyer.
+- **`availability` takes 2s, though it touches no locked row.** It waits for
+  a connection behind the holds. Buyers arrive faster than they are served,
+  so that line grows until `ACQUIRE_TIMEOUT` (2s) cuts it off. The p50 is
+  2s too: this is the normal case, not a slow tail.
+- **Most buyers get an error.** 4,037 of 6,000 got a 503, and only 0.6%
+  got an answer within 300ms.
+- **Payments suffer as well.** 1,102 of 1,559 failed, because they need a
+  connection from the same pool. Those buyers had seats and tried to pay,
+  so the lock queue also costs sales that were already won.
 
 While it runs, take the four views from "Watching it" in the README.
 
 What Postgres says its connections are doing:
+```sh
+docker exec lab-postgres psql -U postgres -d labdb -c "
+  SELECT state, wait_event_type, wait_event, count(*)
+    FROM pg_stat_activity
+   WHERE datname = 'labdb' AND pid <> pg_backend_pid()
+   GROUP BY 1, 2, 3 ORDER BY 4 DESC"
 ```
-(paste)
+producing output:
+```sh
+        state        | wait_event_type |  wait_event   | count 
+---------------------+-----------------+---------------+-------
+ active              | Lock            | transactionid |    15
+ active              | Lock            | tuple         |     4
+ idle in transaction | Client          | ClientRead    |     1
+(3 rows)
+```
+The single `idle in transaction` row is the important one. It holds the row
+locks, and it isn't working: `ClientRead` means Postgres is waiting for the
+service to send the next statement, the `UPDATE` that follows the pricing
+call. So the 10ms is spent outside the database while the lock is held.
+
+The other 19 are all in the lock queue. `transactionid` means waiting for
+the transaction that locked the row to end; `tuple` means waiting in line
+behind another waiter for the same row. They show as `active`, but that
+only means "in the middle of a query", not "using CPU".
+
+Where the kernel says they sleep. Running:
+```sh
+docker exec lab-analysis bash -c '
+  for p in $(pgrep -f "postgres: postgres labdb"); do cat /proc/$p/wchan; echo; done | sort | uniq -c'
+```
+produces the output:
+```sh
+     20 __arm64_sys_epoll_pwait
+      2 do_wait
 ```
 
-Where the kernel says they sleep:
-```
-(paste)
-```
+All 20 backends are asleep in `epoll_pwait`, which confirms Prediction 2.
+(The two `do_wait` entries are most likely the command's own `bash`
+processes, whose command line also matches the `pgrep -f` pattern.)
+
+The kernel can't tell the lock holder from the 19 waiters, because Postgres
+sleeps the same way for a client and for a row lock. The kernel view rules
+out CPU and disk as the bottleneck; `pg_stat_activity` says what the
+backends are waiting for.
 
 Lock hand-offs per second:
+```sh
+docker exec -it lab-analysis bpftrace -e '
+  tracepoint:signal:signal_generate /args->sig == 23 && comm == "postgres"/ { @handoffs = count(); }
+  interval:s:1 { print(@handoffs); clear(@handoffs); }'
 ```
-(paste)
+produces output:
+```sh
+Attaching 2 probes...
+
+@handoffs: 199
+@handoffs: 200
+@handoffs: 187
+@handoffs: 214
+@handoffs: 181
+@handoffs: 206
+@handoffs: 207
+@handoffs: 212
 ```
 
-Questions to answer from the output:
+That's about 200 wake-ups/s for about 60 holds/s, so roughly three per
+completed hold. The signal counts wake-ups, not finished work. A likely
+reason for the extra ones: a woken buyer finds its seats taken, moves to the
+next free row, and goes back to sleep behind the next lock.
 
-- One connection is `idle in transaction`. What is it waiting for, and why
-  is it the most important row in the table?
-- An idle backend and one stuck behind a lock both sleep in the same kernel
-  function. Which of the views tells them apart?
-- Would more connections help? Predict, then try
-  `DB_CONNS=60 docker compose up -d boxoffice`. Set it back afterwards.
+Increasing the number of connections shouldn't help, since only one
+transaction makes progress at a time. We can try this with:
+```sh
+DB_CONNS=60 docker compose up -d boxoffice
+```
+
+Re-running the loadgen produces:
+```sh
+on sale: 20000 seats, 200 buyers/s for 30s, 20% abandon, 10% pay late, hold TTL 5s
+
+t=  5s held= 325 sold_out=   0 no_conn= 222 | hold p50=2.002s  p99=2.744s  | availability p99=2.024s
+t= 10s held= 327 sold_out=   0 no_conn= 676 | hold p50=2.003s  p99=2.878s  | availability p99=2.027s
+t= 15s held= 327 sold_out=   0 no_conn= 673 | hold p50=2.003s  p99=10.002s | availability p99=2.01s
+t= 20s held= 322 sold_out=   0 no_conn= 675 | hold p50=2.003s  p99=3.106s  | availability p99=2.012s
+t= 25s held= 328 sold_out=   0 no_conn= 669 | hold p50=2.003s  p99=3.061s  | availability p99=2.032s
+t= 30s held= 339 sold_out=   0 no_conn= 665 | hold p50=2.003s  p99=3.738s  | availability p99=2.035s
+t= 35s held= 151 sold_out=   0 no_conn= 259 | hold p50=2.003s  p99=3.656s  | availability p99=2.025s
+
+SLI     holds answered within 300ms: 1.1% of 6000
+holds   held=2119 sold_out=0 no_conn=3839 failed=42 (71 holds/s) p50=2.003s p99=4.754s
+reads   availability p50=2.002s p99=2.019s
+pay     paid=567 rejected_expired=0 failed=1124
+audit   sold=1434 of 20000, free=14610, lapsed holds=3956, SOLD TWICE=0
+```
+
+and the hand-offs stay the same:
+```sh
+Attaching 2 probes...
+
+@handoffs: 229
+@handoffs: 179
+@handoffs: 201
+@handoffs: 218
+@handoffs: 212
+@handoffs: 184
+@handoffs: 215
+@handoffs: 218
+@handoffs: 196
+```
+
+Three times the connections moved throughput from 65 to 71 holds/s, a
+difference small enough to be noise between single runs. Hand-offs stayed
+at about 200/s, and `availability` still takes 2s.
+
+The extra connections only move the waiting from the pool to the lock. At
+about 65 holds/s, a hold now keeps its connection for around 60 / 65 ≈ 0.9s,
+up from 20 / 60 ≈ 0.3s. The tail got worse: hold p99 went from 3.1s to 4.8s,
+and failed requests from 13 to 42.
+
+**Takeaway:** a full pool looks like a reason to add connections. If most of
+them are waiting on `Lock` behind one `idle in transaction`, a bigger pool
+only makes the queue longer. What helps is holding the lock for less time,
+or not waiting for it at all.
 
 ### Fix `pickSeats`
 
