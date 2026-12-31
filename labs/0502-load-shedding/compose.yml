@@ -1,0 +1,48 @@
+# System under test for 0502. Joins `labnet`, which the analysis container
+# also uses.
+services:
+  postgres:
+    image: postgres:16
+    container_name: lab-postgres
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: labdb
+    networks: [labnet]
+
+  boxoffice:
+    build:
+      context: .
+      args:
+        ADMIT: ${ADMIT:-boxoffice/admit.go}
+    container_name: lab-shed-boxoffice
+    command: ["boxoffice"]
+    depends_on: [postgres]
+    environment:
+      - DB_CONNS=${DB_CONNS:-20}
+      - PRICE_MS=${PRICE_MS:-90}
+      - MAX_QUEUE=${MAX_QUEUE:-20}
+      - MAX_WAIT=${MAX_WAIT:-2s}
+      - HOLD_TTL=${HOLD_TTL:-5s}
+    networks: [labnet]
+
+  # Not started by `up`. Each `docker compose run --rm loadgen` is one on-sale.
+  loadgen:
+    build:
+      context: .
+      args:
+        ADMIT: ${ADMIT:-boxoffice/admit.go}
+    command: ["loadgen"]
+    profiles: [load]
+    environment:
+      - RATE=${RATE:-1000}
+      - BURST=${BURST:-1}
+      - SEATS=${SEATS:-20000}
+      - DURATION=${DURATION:-30s}
+      - HOLD_TTL=${HOLD_TTL:-5s}
+      - ABANDON=${ABANDON:-20}
+      - SLO=${SLO:-300ms}
+    networks: [labnet]
+
+networks:
+  labnet:
+    external: true
