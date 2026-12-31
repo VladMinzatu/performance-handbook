@@ -157,17 +157,78 @@ docker compose up -d --build boxoffice
 docker compose run --rm loadgen
 ```
 producing output:
+```sh
+on sale: 20000 seats, 1000 buyers/s in groups of 1 for 30s, 20% abandon, hold TTL 5s
+
+t=  5s holds: accepted=1017 p50=189ms   p99=206ms   refused=3947 in 1ms     | payments: accepted= 62 p99=110ms   refused=451
+t= 10s holds: accepted=1026 p50=188ms   p99=203ms   refused=3978 in 1ms     | payments: accepted=139 p99=110ms   refused=660
+t= 15s holds: accepted=1024 p50=189ms   p99=202ms   refused=3972 in 1ms     | payments: accepted=118 p99=108ms   refused=676
+t= 20s holds: accepted=1023 p50=189ms   p99=202ms   refused=3976 in 1ms     | payments: accepted=142 p99=110ms   refused=701
+t= 25s holds: accepted=1029 p50=186ms   p99=199ms   refused=3968 in 900µs   | payments: accepted=114 p99=106ms   refused=713
+t= 30s holds: accepted=1032 p50=187ms   p99=200ms   refused=3973 in 900µs   | payments: accepted=110 p99=104ms   refused=736
+
+HOLD SLI     accepted holds answered within 300ms: 100.0% of 6186
+PAYMENT SLI  payments accepted within 300ms:       20.5% of 4950
+holds        accepted=206/s, in time=206/s, p50=188ms p99=203ms
+refused      holds=23814 (79%) after p50=1ms, payments=3937, reads=498, errors=0
+audit        sold=2609 of 20000, sold twice=0
 ```
 
-```
+The same amount of work now arrives in time:
+
+| | No length limit | Line of 20 |
+|---|---|---|
+| Holds accepted per 5s (steady) | ~1,040 | ~1,025 |
+| Holds in time | 2/s | 206/s |
+| Hold p50 | 2.1s | 188ms |
+| Refused buyers hear "no" after | 2s | 1ms |
+| Hold SLI | 0.9% | 100% |
+| Payment SLI | 6.5% | 20.5% |
+| Seats sold | 3,587 | 2,609 |
+
+The p50 fits the formula: 20 ahead / 210 per second ≈ 95ms in line, plus
+about 95ms for the hold. About 79% of buyers are still refused, because a
+shorter line doesn't add capacity. They just find out at once.
+
+The hold SLI looks finished, but the last two rows don't. Payments share the
+line with 1,000 new buyers/s, and during the rush only about 15% of them get
+in. Sales even went down. In the baseline, the leftover line kept accepting
+holds for 2s after arrivals stopped, and more buyers got to pay once the
+rush was over. That comes from how the test ends, but either way the fix
+didn't help sales.
 
 Take the kernel's view again:
+```sh
+Attaching 4 probes...
+
+
+@answer_ms: 
+[0]                 9447 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@|
+[1]                   45 |                                                    |
+[2, 4)                 1 |                                                    |
+[4, 8)                 2 |                                                    |
+[8, 16)                0 |                                                    |
+[16, 32)               9 |                                                    |
+[32, 64)              32 |                                                    |
+[64, 128)            347 |@                                                   |
+[128, 256)          1911 |@@@@@@@@@@                                          |
 ```
 
-```
+The answers near 2s are gone. In the baseline everyone waited that long.
 
 > There are two groups in the histogram now. Which is which? Could you tell
 > without the service's log?
+
+- **Under 1ms (80%):** refusals. They never reach the database.
+- **128-256ms (16%):** accepted holds, line and pricing call included. The
+  smaller 64-128ms group is mostly payments and reads that got in: they wait
+  in line too, but then take only a few milliseconds.
+
+The timing alone gives most of this away: a hold can't finish in under 90ms,
+so the fast group can't be holds that got seats. It can't prove they were
+refused, though. A quick "sold out" would look much the same, so you'd need
+the status code to be sure. It also shows why latency has to be split by
+outcome: the median over all requests here is under 1ms.
 
 ### A longer line
 
