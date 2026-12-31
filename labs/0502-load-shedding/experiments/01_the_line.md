@@ -237,12 +237,37 @@ MAX_QUEUE=200 docker compose up -d boxoffice
 docker compose run --rm loadgen
 ```
 producing output:
-```
+```sh
+on sale: 20000 seats, 1000 buyers/s in groups of 1 for 30s, 20% abandon, hold TTL 5s
 
+t=  5s holds: accepted=1000 p50=967ms   p99=1.103s  refused=3807 in 1.1ms   | payments: accepted= 68 p99=1.002s  refused=439
+t= 10s holds: accepted=1007 p50=971ms   p99=1.03s   refused=3986 in 1.1ms   | payments: accepted=126 p99=933ms   refused=648
+t= 15s holds: accepted=1013 p50=979ms   p99=1.033s  refused=3987 in 1ms     | payments: accepted=111 p99=958ms   refused=694
+t= 20s holds: accepted=1035 p50=961ms   p99=998ms   refused=3970 in 1ms     | payments: accepted=124 p99=907ms   refused=719
+t= 25s holds: accepted=1024 p50=954ms   p99=993ms   refused=3986 in 1ms     | payments: accepted=136 p99=896ms   refused=694
+t= 30s holds: accepted=1022 p50=908ms   p99=984ms   refused=3973 in 1.1ms   | payments: accepted=162 p99=892ms   refused=675
+
+HOLD SLI     accepted holds answered within 300ms: 1.0% of 6291
+PAYMENT SLI  payments accepted within 300ms:       6.7% of 5053
+holds        accepted=210/s, in time=2/s, p50=960ms p99=1.095s
+refused      holds=23709 (79%) after p50=1.1ms, payments=3871, reads=480, errors=0
+audit        sold=2931 of 20000, sold twice=0
 ```
 
 > What did the ten times longer line buy? Work out the p50 from the two
 > formulas in the README and compare.
+
+Only waiting. Accepted holds stay the same (210/s against 206/s), but the p50
+goes from 188ms to 960ms and the hold SLI from 100% back to 1%. All the slots
+were already busy with a line of 20, so a longer one has nothing to add.
+
+Counting holds only, the formula gives 200 / 210 ≈ 0.95s in line plus about
+0.1s for the hold: 1.05s. The measured p50 is a bit lower because some places
+in the line belong to payments and reads, which are done in milliseconds.
+With those included, about 240 requests/s get through, which gives
+200 / 240 + 0.1 ≈ 0.93s.
+
+This confirms Prediction 3: the p50 is about 1s and throughput doesn't move.
 
 ### No line at all
 
@@ -253,9 +278,28 @@ MAX_QUEUE=0 docker compose up -d boxoffice
 RATE=150 BURST=30 docker compose run --rm loadgen
 ```
 producing output:
+```sh
+on sale: 20000 seats, 150 buyers/s in groups of 30 for 30s, 20% abandon, hold TTL 5s
+
+t=  5s holds: accepted= 478 p50=108ms   p99=119ms   refused= 272 in 4.5ms   | payments: accepted=179 p99=17.2ms  refused= 70
+t= 10s holds: accepted= 481 p50=107ms   p99=140ms   refused= 269 in 5ms     | payments: accepted=284 p99=24ms    refused=105
+t= 15s holds: accepted= 476 p50=108ms   p99=112ms   refused= 274 in 5.4ms   | payments: accepted=279 p99=13ms    refused=120
+t= 20s holds: accepted= 478 p50=108ms   p99=115ms   refused= 272 in 5.2ms   | payments: accepted=276 p99=15.2ms  refused= 97
+t= 25s holds: accepted= 479 p50=109ms   p99=114ms   refused= 271 in 4.8ms   | payments: accepted=268 p99=12.5ms  refused=102
+t= 30s holds: accepted= 479 p50=108ms   p99=116ms   refused= 271 in 4.9ms   | payments: accepted=281 p99=14.5ms  refused= 93
+
+HOLD SLI     accepted holds answered within 300ms: 100.0% of 2871
+PAYMENT SLI  payments accepted within 300ms:       74.4% of 2297
+holds        accepted=96/s, in time=96/s, p50=108ms p99=119ms
+refused      holds=1629 (36%) after p50=4.9ms, payments=587, reads=162, errors=0
+audit        sold=4342 of 20000, sold twice=0
 ```
 
-```
+More than a third of the buyers are refused, although the service can handle
+the average. Each group of 30 finds 20 slots, so at least 10 are turned away.
+The slots are done after about 100ms and then have almost nothing to do until
+the next group arrives 100ms later. The service runs at about half of what it
+can do (96 holds/s of about 210) while refusing buyers.
 
 And with the default line of 20:
 ```sh
@@ -263,9 +307,62 @@ docker compose up -d boxoffice
 RATE=150 BURST=30 docker compose run --rm loadgen
 ```
 producing output:
+```sh
+on sale: 20000 seats, 150 buyers/s in groups of 30 for 30s, 20% abandon, hold TTL 5s
+
+t=  5s holds: accepted= 726 p50=114ms   p99=225ms   refused=  14 in 3.8ms   | payments: accepted=333 p99=117ms   refused= 46
+t= 10s holds: accepted= 741 p50=114ms   p99=224ms   refused=  12 in 3.2ms   | payments: accepted=503 p99=114ms   refused= 84
+t= 15s holds: accepted= 738 p50=115ms   p99=239ms   refused=   9 in 5.6ms   | payments: accepted=497 p99=114ms   refused= 92
+t= 20s holds: accepted= 744 p50=114ms   p99=225ms   refused=   7 in 3.9ms   | payments: accepted=509 p99=111ms   refused= 95
+t= 25s holds: accepted= 744 p50=112ms   p99=221ms   refused=   8 in 3.7ms   | payments: accepted=502 p99=113ms   refused= 95
+t= 30s holds: accepted= 744 p50=114ms   p99=223ms   refused=   4 in 6.6ms   | payments: accepted=512 p99=114ms   refused= 90
+
+HOLD SLI     accepted holds answered within 300ms: 100.0% of 4446
+PAYMENT SLI  payments accepted within 300ms:       85.9% of 3566
+holds        accepted=148/s, in time=148/s, p50=114ms p99=225ms
+refused      holds=54 (1%) after p50=3.9ms, payments=502, reads=61, errors=0
+audit        sold=7712 of 20000, sold twice=0
 ```
 
-```
+The 10 who don't get a slot now wait about 100ms and use the time that was
+idle before. The p50 barely changes (114ms against 108ms). The p99 doubles to
+225ms, but is still within the promise:
+
+| | No line | Line of 20 |
+|---|---|---|
+| Holds accepted | 96/s | 148/s |
+| Holds refused | 36% | 1% |
+| Hold p50 / p99 | 108ms / 119ms | 114ms / 225ms |
+| Payment SLI | 74.4% | 85.9% |
+| Seats sold | 4,342 | 7,712 |
+
+Payments still miss their 99% target, even though the service isn't
+overloaded on average. They can arrive just after a group has filled the
+slots and part of the line.
 
 > What is the line for, then? How would you pick its length for a service
 > you don't know yet?
+
+A line is for bursts. It carries work from a busy moment to a quiet one that
+follows soon after. Under steady overload the quiet moment never comes, so
+the line only adds latency.
+
+To pick its length, measure two things under full load: throughput and the
+time per request. Then:
+
+    longest line = throughput * (promised latency - time per request)
+
+Here that's 210/s * (300ms - 95ms) ≈ 43. Treat it as a ceiling and stay below
+it, since requests sometimes take longer. Then check that it covers a normal
+burst: a group of 30 needs 10 places, plus some for payments and reads, so 20
+is a reasonable choice. If a normal burst needs more than the ceiling, the
+answer is more capacity, not a longer line.
+
+A length limit assumes the service keeps its speed. If each request suddenly
+takes longer, the same line means a longer wait, so a time limit is still
+needed. At 2s, `MAX_WAIT` is too long to protect a 300ms promise; about 200ms
+would fit it.
+
+**Takeaway:** the length of the line decides how long people wait, not how
+many are served. Size it from the latency you promised, and refuse the rest
+at once.
