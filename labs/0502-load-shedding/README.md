@@ -44,22 +44,24 @@ Write your numbers down before you run anything.
 
 **Prediction 1 - the line eats the promise.** 1,000 buyers/s arrive. There
 are 20 slots, one per connection, and a hold keeps one for a bit more than
-90ms. The service will accept about ____ requests/s. With a 2s limit on
-waiting, the p50 of an accepted hold will be ____, and the hold SLI ____%.
+90ms. The service will accept about 220 requests/s. With a 2s limit on
+waiting, because the line is first come, first served and those who get in 
+have waited almost the full 2s; the p50 of an accepted hold will be about 2s, 
+and the hold SLI 1% (only the first ~60 initial buyers make it in the whole run).
 
 **Prediction 2 - the database doesn't know.** During that run there will be
-about ____ connections open to the service. Of the 20 Postgres sessions,
-____ will be waiting for a lock and ____ will be `idle in transaction`.
+about 2400 connections open to the service (Little's law, but not just for hold - 
+mind payments and availability as well). Of the 20 Postgres sessions,
+none will be waiting for a lock and 20 will be `idle in transaction`.
 
 **Prediction 3 - the line has a longest useful length.** With all 20 slots
 busy, the longest line that still keeps an accepted hold under 300ms is
-about ____. With `MAX_QUEUE=200` the p50 will be ____, and throughput will
-go up / go down / stay the same.
+about 60 tops (a bit less in practice). With `MAX_QUEUE=200` the p50 
+will be ~1s, and throughput stays the same.
 
 **Prediction 4 - half a fix looks finished.** With a short line that
-everyone shares, the hold SLI will be ____% and the payment SLI ____%.
-Compared with the broken version it will sell more / fewer / about the same
-number of seats.
+everyone shares, the hold SLI will be >99%, but the payment SLI 20-25%.
+Compared with the broken version it will sell about the same number of seats.
 
 ## Setup
 
